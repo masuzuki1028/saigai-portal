@@ -2,6 +2,8 @@
 # - パッチ・マイナーの更新だけを対象にし、メジャーの更新は手動で確認する（互換性が壊れることがあるため）
 # - GitHub の auto-merge を使い、ブランチ保護で必須にした CI がすべて通った時点でマージされる
 # - 公開直後の版を避ける決まり（2週間）は、dependabot.yml の cooldown で守る（docs/07 4.2）
+# - GitHub Actions の更新は対象外にし、手動でマージする。ワークフローのファイルを変える PR は、GITHUB_TOKEN では
+#   マージできない（workflows 権限がない。auto-merge が外れる）。外部の Action はサプライチェーンの面でも人が確認する
 # 前提: Settings → General → Pull Requests →「Allow auto-merge」を有効にしておく
 #
 # Dependabot 以外の PR を自動でマージしないよう、次をすべて確認する
@@ -58,6 +60,7 @@ jobs:
       - name: パッチ・マイナーの更新なら auto-merge を有効にする
         if: >-
           steps.commits.outputs.others == '0' &&
+          steps.meta.outputs.package-ecosystem != 'github_actions' &&
           (steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor')
         run: gh pr merge --auto --squash "$PR_URL"
         env:
@@ -67,6 +70,10 @@ jobs:
         if: steps.meta.outputs.update-type == 'version-update:semver-major'
         run: |
           echo "メジャーの更新（${{ steps.meta.outputs.dependency-names }}）は自動でマージしません。変更内容を確認してからマージしてください。" >> "$GITHUB_STEP_SUMMARY"
+      - name: GitHub Actions の更新は手動で確認する
+        if: steps.meta.outputs.package-ecosystem == 'github_actions'
+        run: |
+          echo "GitHub Actions の更新は自動でマージしません（ワークフローの変更は GITHUB_TOKEN でマージできないため）。変更内容を確認してからマージしてください。" >> "$GITHUB_STEP_SUMMARY"
 
   # 毎日、開いている Dependabot の PR を見直す
   sweep:
@@ -84,8 +91,9 @@ jobs:
         run: |
           set -euo pipefail
           # タイトルの「from X to Y」で更新の種類を判断する（例: Bump next from 16.4.2 to 16.4.3）
-          gh pr list --repo "$REPO" --author "app/dependabot" --state open --json number,title,autoMergeRequest,headRepositoryOwner \
-            --jq '.[] | select(.autoMergeRequest == null and .headRepositoryOwner.login == env.OWNER) | [.number, .title] | @tsv' |
+          # GitHub Actions の更新（ブランチ dependabot/github_actions/*）は対象外（ファイルの先頭のコメントを参照）
+          gh pr list --repo "$REPO" --author "app/dependabot" --state open --json number,title,autoMergeRequest,headRepositoryOwner,headRefName \
+            --jq '.[] | select(.autoMergeRequest == null and .headRepositoryOwner.login == env.OWNER and (.headRefName | startswith("dependabot/github_actions/") | not)) | [.number, .title] | @tsv' |
           while IFS=$'\t' read -r num title; do
             # 人がコミットを足した PR は自動でマージしない
             others=$(gh api "repos/$REPO/pulls/$num/commits" --paginate --jq '[.[] | select(.author.login != "dependabot[bot]")] | length')
