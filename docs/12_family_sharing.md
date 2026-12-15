@@ -98,17 +98,19 @@
 | GET | `/family` | 自分の家族（名前・自分の役割・メンバーの一覧・件数と上限）。入っていなければ 404 |
 | POST | `/family` | 家族を作る（自分が owner）。すでに入っていれば 409 |
 | PATCH | `/family` | 名前を変える（owner） |
-| DELETE | `/family` | 家族を削除する（owner。確認の文字列が必要。家族の地点も消える） |
+| POST | `/family/delete` | 家族を削除する（owner。退会（`/me/delete`）と同じく確認の文字列が必要。家族の地点も消える） |
 | POST | `/family/invites` | 招待を作る（owner）。招待の URL と期限を返す（トークンはこのときだけ返す） |
 | POST | `/family/leave` | 抜ける（member） |
 | DELETE | `/family/members/{memberId}` | メンバーを外す（owner）。`memberId` は家族の中だけで使う ID で、userId は外に出さない |
 | POST | `/invites/accept` | 招待を受け入れる（本文にトークン）。上限・二重参加・期限切れは 409 / 410 |
-| GET | `/locations` | 個人の地点と家族の地点を返す。各地点に `owner: personal \| family` を付ける |
+| GET | `/locations` | 家族の地点と個人の地点を返す。各地点に `owner: personal \| family` と、削除できるか（`canDelete`）を付ける |
 | POST | `/locations` | 本文の `owner`（`personal` / `family`）で登録先を選ぶ（家族を選べるのはメンバーだけ） |
 | POST | `/locations/{locationId}/move-to-family` | 個人の地点を家族に移す |
-| PUT | `/me` | `displayName` を設定する |
+| PUT | `/me` | `displayName` を設定する。`GET /me` は `displayName` と、家族に入っているか（`inFamily`）を返す |
 
-- 既存の API の形は変えず、属性を足すだけにする（新旧のバージョンの共存。[CLAUDE.md](../CLAUDE.md)）。古い画面は `owner` を無視して表示できる
+- 既存の API の形は変えず、属性を足すだけにする（新旧のバージョンの共存。[CLAUDE.md](../CLAUDE.md)）。足した属性は省略できる形にし、古い画面は `owner` を無視して表示できる
+- 招待のトークンは 256 ビットの乱数を URL で使える base64 にしたもの（43文字）。受け入れの API は形（`^[A-Za-z0-9_-]{43}$`）を検証してから引く
+- 目印（`familyId`）だけが残って Membership がない（外された・家族が削除された）ときは、認可の処理の中で目印を外す。家族を作り直す・招待を受け入れるときの妨げにならないようにする
 
 ---
 

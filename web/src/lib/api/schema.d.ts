@@ -28,7 +28,8 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getMe"];
-        put?: never;
+        /** @description 家族に見せる名前を設定する（docs/12 3章）。空にすると消える */
+        put: operations["putMe"];
         post?: never;
         delete?: never;
         options?: never;
@@ -47,6 +48,7 @@ export interface paths {
         put?: never;
         /**
          * @description 退会する。登録した地点・タイムライン・設定をすべて削除する（docs/04_data_model.md 8章）。
+         *     家族の owner なら、一番前から参加しているメンバーに owner を引き継ぐ。ほかにメンバーがいなければ家族を削除する（docs/12 8章）。
          *     取り消せない操作のため、確認の文字列を送らせる。
          */
         post: operations["deleteAccount"];
@@ -95,6 +97,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description 自分の地点と、家族の地点（家族に入っていれば）の一覧 */
         get: operations["listLocations"];
         put?: never;
         post: operations["createLocation"];
@@ -116,7 +119,27 @@ export interface paths {
         get: operations["getLocation"];
         put: operations["updateLocation"];
         post?: never;
+        /** @description 家族の地点は、owner と、その地点を登録したメンバーだけが削除できる（docs/12 4.2） */
         delete: operations["deleteLocation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/locations/{locationId}/move-to-family": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locationId: components["parameters"]["LocationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 自分の個人の地点を、家族の地点に移す（一方向。タイムラインも引き継ぐ。docs/12 D2） */
+        post: operations["moveLocationToFamily"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -140,6 +163,119 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/family": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 自分の家族（docs/12）。家族はトークンの利用者から引き、ID は受け取らない */
+        get: operations["getFamily"];
+        put?: never;
+        /** @description 家族を作る（自分が owner になる）。1人が入れる家族は1つだけ（docs/12 D1） */
+        post: operations["createFamily"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description 家族の名前を変える（owner だけ） */
+        patch: operations["updateFamily"];
+        trace?: never;
+    };
+    "/family/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 家族を削除する（owner だけ）。家族の地点・タイムライン・招待もすべて消える。
+         *     取り消せない操作のため、確認の文字列を送らせる。
+         */
+        post: operations["deleteFamily"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 招待を作る（owner だけ）。1つの招待で1人だけ参加でき、72時間で失効する（docs/12 D4）。
+         *     トークンはこのときだけ返す。画面は `<サイト>/invite#<token>` の形で共有する（フラグメントはサーバーに送られない）
+         */
+        post: operations["createFamilyInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 家族から抜ける（member だけ。owner は家族を削除するか退会する）。自分が登録した家族の地点は家族に残る */
+        post: operations["leaveFamily"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/members/{memberId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 家族の中だけで使うメンバーの ID（userId ではない） */
+                memberId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description メンバーを家族から外す（owner だけ。自分は外せない） */
+        delete: operations["removeFamilyMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 招待を受け入れて家族に入る。使い終わった・期限が切れた・存在しない招待は区別せずに 410 を返す */
+        post: operations["acceptInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -156,6 +292,13 @@ export interface components {
             userId: string;
             plan: components["schemas"]["Plan"];
             locationLimit: number;
+            /** @description 家族に見せる名前（未設定なら返さない） */
+            displayName?: string;
+            /** @description 家族に入っているか */
+            inFamily?: boolean;
+        };
+        MeUpdate: {
+            displayName?: string;
         };
         /** @enum {string} */
         Plan: "free" | "personal_plus" | "business";
@@ -204,7 +347,13 @@ export interface components {
             address?: string;
             radiusM: components["schemas"]["RadiusM"];
             hazardSettings?: components["schemas"]["HazardSettings"];
+            owner?: components["schemas"]["LocationOwner"];
         };
+        /**
+         * @description 自分だけの地点（personal）か、家族の地点（family）か。登録のときに省略すると personal
+         * @enum {string}
+         */
+        LocationOwner: "personal" | "family";
         LocationUpdate: components["schemas"]["LocationInput"] & {
             /** @description 取得したときの version（楽観ロック） */
             version: number;
@@ -234,6 +383,9 @@ export interface components {
             /** @description 現在発表中の情報（種別ごとの最大レベル） */
             currentLevels: components["schemas"]["CurrentLevel"][];
             version: number;
+            owner?: components["schemas"]["LocationOwner"];
+            /** @description この利用者が削除できるか（家族の地点は owner と登録したメンバーだけ） */
+            canDelete?: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -270,6 +422,35 @@ export interface components {
             items: components["schemas"]["TimelineItem"][];
             nextCursor?: string;
         };
+        /** @enum {string} */
+        FamilyRole: "owner" | "member";
+        FamilyInput: {
+            name: string;
+        };
+        FamilyMember: {
+            /** @description 家族の中だけで使う ID（userId ではない） */
+            memberId: string;
+            /** @description 家族に見せる名前。未設定なら返さない（メールアドレスは返さない） */
+            displayName?: string;
+            role: components["schemas"]["FamilyRole"];
+            isMe: boolean;
+            /** Format: date-time */
+            joinedAt: string;
+        };
+        Family: {
+            name: string;
+            role: components["schemas"]["FamilyRole"];
+            members: components["schemas"]["FamilyMember"][];
+            memberLimit: number;
+            locationCount: number;
+            locationLimit: number;
+        };
+        FamilyInvite: {
+            /** @description 招待のトークン（このときだけ返す。DB にはハッシュだけを保存する） */
+            token: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
     };
     responses: {
         /** @description 入力が不正 */
@@ -292,6 +473,15 @@ export interface components {
         };
         /** @description 見つからない（他人のリソースも 404 を返す） */
         NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description 見ることはできるが、その操作の権限がない（家族の member が owner の操作をしたときなど） */
+        Forbidden: {
             headers: {
                 [name: string]: unknown;
             };
@@ -347,6 +537,32 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    putMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeUpdate"];
+            };
+        };
+        responses: {
+            /** @description 更新後のユーザー */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
         };
     };
@@ -461,7 +677,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 自分の地点の一覧 */
+            /** @description 地点の一覧 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -497,7 +713,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            /** @description 地点の上限に達している */
+            /** @description 地点の上限に達している／家族に入っていないのに家族の地点として登録しようとした */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -591,7 +807,42 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    moveLocationToFamily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locationId: components["parameters"]["LocationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 移したあとの地点 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Location"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description 家族に入っていない／家族の地点の上限に達している */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getTimeline: {
@@ -621,6 +872,261 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getFamily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 家族 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Family"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createFamily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyInput"];
+            };
+        };
+        responses: {
+            /** @description 作った家族 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Family"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description すでに家族に入っている */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateFamily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyInput"];
+            };
+        };
+        responses: {
+            /** @description 更新後の家族 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Family"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteFamily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    confirm: "delete";
+                };
+            };
+        };
+        responses: {
+            /** @description 削除した */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createFamilyInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 作った招待 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyInvite"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description メンバーか有効な招待の上限に達している */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    leaveFamily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 抜けた */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description owner は抜けられない */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeFamilyMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 家族の中だけで使うメンバーの ID（userId ではない） */
+                memberId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 外した */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 自分は外せない */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    acceptInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 参加した家族 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Family"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description すでに家族に入っている／家族のメンバーの上限に達している */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 招待が使えない（使用済み・期限切れ・存在しない） */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
 }

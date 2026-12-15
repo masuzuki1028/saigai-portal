@@ -31,9 +31,11 @@ type Location struct {
 	TsunamiName    string                `dynamodbav:"tsunamiName,omitempty"` // 津波予報区の名前
 	HazardSettings domain.HazardSettings `dynamodbav:"hazardSettings"`
 	Version        int                   `dynamodbav:"version"`
-	CreatedAt      time.Time             `dynamodbav:"createdAt"`
-	UpdatedAt      time.Time             `dynamodbav:"updatedAt"`
-	WrittenBy      string                `dynamodbav:"writtenBy"`
+	// CreatedBy は登録した人の userId（家族の地点で、削除できる人を決めるのに使う。docs/12 4.2）
+	CreatedBy string    `dynamodbav:"createdBy,omitempty"`
+	CreatedAt time.Time `dynamodbav:"createdAt"`
+	UpdatedAt time.Time `dynamodbav:"updatedAt"`
+	WrittenBy string    `dynamodbav:"writtenBy"`
 }
 
 func locSK(id string) string { return "LOC#" + id }
@@ -237,6 +239,15 @@ func (s *Store) QueryArea(ctx context.Context, kind AreaKind, code string) ([]Ar
 		out = append(out, es...)
 	}
 	return out, nil
+}
+
+// OrgIDFromOwnerKey は OWNER#O#<orgId> から orgId を取り出す。個人の所有なら空を返す。
+func OrgIDFromOwnerKey(ownerKey string) string {
+	id, ok := strings.CutPrefix(ownerKey, "OWNER#O#")
+	if !ok {
+		return ""
+	}
+	return id
 }
 
 // UserIDFromOwnerKey は OWNER#U#<userId> から userId を取り出す。組織の所有なら空を返す。
