@@ -242,6 +242,17 @@ data "aws_iam_policy_document" "notifier" {
       values   = ["USER#*"]
     }
   }
+  # 家族の地点の宛先（家族の名前とメンバーの一覧。docs/12 6章）。組織のパーティションだけ
+  statement {
+    sid       = "Family"
+    actions   = ["dynamodb:GetItem", "dynamodb:Query"]
+    resources = [local.table_arns["app"]]
+    condition {
+      test     = "ForAllValues:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["ORG#*"]
+    }
+  }
   # 送った通知の記録（同じ通知を二度送らない）。地点のタイムラインのパーティションだけ
   statement {
     sid       = "SentLog"
