@@ -17,13 +17,17 @@ import (
 
 // User はアプリの利用者。データのキーには Cognito の sub ではなく UserID を使う（docs/04 5.1）。
 type User struct {
-	ID           string    `dynamodbav:"userId"`
-	Issuer       string    `dynamodbav:"issuer"`
-	Subject      string    `dynamodbav:"sub"`
-	Plan         string    `dynamodbav:"plan"`
-	EmailEnabled bool      `dynamodbav:"emailEnabled"`
-	CreatedAt    time.Time `dynamodbav:"createdAt"`
-	WrittenBy    string    `dynamodbav:"writtenBy"`
+	ID           string `dynamodbav:"userId"`
+	Issuer       string `dynamodbav:"issuer"`
+	Subject      string `dynamodbav:"sub"`
+	Plan         string `dynamodbav:"plan"`
+	EmailEnabled bool   `dynamodbav:"emailEnabled"`
+	// FamilyID は所属している家族の目印（docs/12 3章）。所属の正は Membership で、認可のたびに確かめる
+	FamilyID string `dynamodbav:"familyId,omitempty"`
+	// DisplayName は家族に見せる名前（任意。20字まで）
+	DisplayName string    `dynamodbav:"displayName,omitempty"`
+	CreatedAt   time.Time `dynamodbav:"createdAt"`
+	WrittenBy   string    `dynamodbav:"writtenBy"`
 }
 
 // Principal は通知先を引くための認証情報。
@@ -110,9 +114,50 @@ func (s *Store) SetEmailEnabled(ctx context.Context, id string, enabled bool) er
 	return err
 }
 
-// DeleteUserData は退会した利用者のデータをすべて削除する（地点・逆引き・タイムライン・状態・プロフィール）。
+// SetDisplayName は家族に見せる名前を変える。空なら消す。
+func (s *Store) SetDisplayName(ctx context.Context, id, name string) error {
+	in := &dynamodb.UpdateItemInput{
+		TableName:           &s.Tables.App,
+		Key:                 key(userPK(id), "PROFILE"),
+		UpdateExpression:    aws.String("SET displayName = :n, writtenBy = :w"),
+		ConditionExpression: aws.String("attribute_exists(PK)"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":n": &types.AttributeValueMemberS{Value: name},
+			":w": &types.AttributeValueMemberS{Value: s.WrittenBy},
+		},
+	}
+	if name == "" {
+		in.UpdateExpression = aws.String("REMOVE displayName SET writtenBy = :w")
+		delete(in.ExpressionAttributeValues, ":n")
+	}
+	_, err := s.DB.UpdateItem(ctx, in)
+	if isConditionFailed(err) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// DeleteUserData は退会した利用者のデータをすべて削除する（家族からの脱退・地点・逆引き・タイムライン・状態・プロフィール）。
 // 途中で失敗しても再実行できるよう、プロフィールと sub の対応は最後に消す。
 func (s *Store) DeleteUserData(ctx context.Context, u User) error {
+	if u.FamilyID != "" {
+		m, err := s.GetMembership(ctx, u.FamilyID, u.ID)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			// 目印だけが残っている。プロフィールごと消えるので何もしない
+		case err != nil:
+			return err
+		case m.Role == RoleOwner:
+			// 家族の地点は家族に残す。owner は一番前から参加しているメンバーに引き継ぐ（docs/12 D6）
+			if err := s.LeaveAsOwner(ctx, m); err != nil {
+				return err
+			}
+		default:
+			if err := s.RemoveMember(ctx, m); err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+		}
+	}
 	locs, err := s.ListLocations(ctx, u.OwnerKey())
 	if err != nil {
 		return err

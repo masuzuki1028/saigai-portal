@@ -23,11 +23,42 @@ func (s *Server) GetHealth(context.Context, apigen.GetHealthRequestObject) (apig
 }
 
 func (s *Server) GetMe(ctx context.Context, _ apigen.GetMeRequestObject) (apigen.GetMeResponseObject, error) {
-	u, err := mustUser(ctx)
+	a, err := s.access(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return apigen.GetMe200JSONResponse{UserId: u.ID, Plan: apigen.Plan(u.Plan), LocationLimit: PlanLimits[u.Plan]}, nil
+	return apigen.GetMe200JSONResponse(me(a)), nil
+}
+
+func me(a access) apigen.Me {
+	u := a.user
+	inFamily := a.member != nil
+	out := apigen.Me{UserId: u.ID, Plan: apigen.Plan(u.Plan), LocationLimit: PlanLimits[u.Plan], InFamily: &inFamily}
+	if u.DisplayName != "" {
+		name := u.DisplayName
+		out.DisplayName = &name
+	}
+	return out
+}
+
+// PutMe は家族に見せる名前を変える（docs/12 3章）。
+func (s *Server) PutMe(ctx context.Context, req apigen.PutMeRequestObject) (apigen.PutMeResponseObject, error) {
+	a, err := s.access(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name := ""
+	if req.Body.DisplayName != nil {
+		name = trimName(*req.Body.DisplayName)
+	}
+	if len([]rune(name)) > 20 {
+		return apigen.PutMe400JSONResponse{BadRequestJSONResponse: apigen.BadRequestJSONResponse(errBody("bad_request", "名前は20文字までで入力してください"))}, nil
+	}
+	if err := s.Store.SetDisplayName(ctx, a.user.ID, name); err != nil {
+		return nil, err
+	}
+	a.user.DisplayName = name
+	return apigen.PutMe200JSONResponse(me(a)), nil
 }
 
 func (s *Server) GetNotificationSettings(ctx context.Context, _ apigen.GetNotificationSettingsRequestObject) (apigen.GetNotificationSettingsResponseObject, error) {
@@ -82,18 +113,26 @@ func (s *Server) DeleteAccount(ctx context.Context, _ apigen.DeleteAccountReques
 	return apigen.DeleteAccount204Response{}, nil
 }
 
+// ListLocations は家族の地点（家族に入っていれば）と、自分の地点を返す。
 func (s *Server) ListLocations(ctx context.Context, _ apigen.ListLocationsRequestObject) (apigen.ListLocationsResponseObject, error) {
-	u, err := mustUser(ctx)
+	a, err := s.access(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ls, err := s.Store.ListLocations(ctx, u.OwnerKey())
+	var ls []store.Location
+	if a.member != nil {
+		if ls, err = s.Store.ListLocations(ctx, store.FamilyOwnerKey(a.member.OrgID)); err != nil {
+			return nil, err
+		}
+	}
+	own, err := s.Store.ListLocations(ctx, a.user.OwnerKey())
 	if err != nil {
 		return nil, err
 	}
+	ls = append(ls, own...)
 	out := apigen.ListLocations200JSONResponse{Items: make([]apigen.Location, 0, len(ls))}
 	for _, l := range ls {
-		al, err := s.toAPI(ctx, l)
+		al, err := s.toAPI(ctx, l, a)
 		if err != nil {
 			return nil, err
 		}
@@ -103,34 +142,43 @@ func (s *Server) ListLocations(ctx context.Context, _ apigen.ListLocationsReques
 }
 
 func (s *Server) GetLocation(ctx context.Context, req apigen.GetLocationRequestObject) (apigen.GetLocationResponseObject, error) {
-	l, err := s.ownLocation(ctx, req.LocationId)
+	l, a, err := s.findLocation(ctx, req.LocationId)
 	if errors.Is(err, store.ErrNotFound) {
 		return apigen.GetLocation404JSONResponse{NotFoundJSONResponse: notFound()}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	al, err := s.toAPI(ctx, l)
+	al, err := s.toAPI(ctx, l, a)
 	if err != nil {
 		return nil, err
 	}
 	return apigen.GetLocation200JSONResponse(al), nil
 }
 
+// CreateLocation は地点を登録する。owner に family を指定すると家族の地点になる（家族のメンバーだけ）。
 func (s *Server) CreateLocation(ctx context.Context, req apigen.CreateLocationRequestObject) (apigen.CreateLocationResponseObject, error) {
-	u, err := mustUser(ctx)
+	a, err := s.access(ctx)
 	if err != nil {
 		return nil, err
 	}
-	n, err := s.Store.CountLocations(ctx, u.OwnerKey())
+	u := a.user
+	ownerKey, limit, limitMsg := u.OwnerKey(), PlanLimits[u.Plan], fmt.Sprintf("登録できる地点は %d 件までです", PlanLimits[u.Plan])
+	if req.Body.Owner != nil && *req.Body.Owner == apigen.LocationOwnerFamily {
+		if a.member == nil {
+			return apigen.CreateLocation409JSONResponse(errBody("not_in_family", "家族に入っていません")), nil
+		}
+		ownerKey, limit, limitMsg = store.FamilyOwnerKey(a.member.OrgID), store.FamilyLocationLimit, familyLimitMessage()
+	}
+	n, err := s.Store.CountLocations(ctx, ownerKey)
 	if err != nil {
 		return nil, err
 	}
-	if n >= PlanLimits[u.Plan] {
-		return apigen.CreateLocation409JSONResponse(errBody("limit_exceeded", fmt.Sprintf("登録できる地点は %d 件までです", PlanLimits[u.Plan]))), nil
+	if n >= limit {
+		return apigen.CreateLocation409JSONResponse(errBody("limit_exceeded", limitMsg)), nil
 	}
 	now := time.Now().UTC()
-	l := store.Location{OwnerKey: u.OwnerKey(), ID: ulid.Make().String(), Version: 1, CreatedAt: now}
+	l := store.Location{OwnerKey: ownerKey, ID: ulid.Make().String(), Version: 1, CreatedBy: u.ID, CreatedAt: now}
 	if msg, err := s.fill(ctx, &l, *req.Body, now, false); err != nil {
 		return nil, err
 	} else if msg != "" {
@@ -139,15 +187,16 @@ func (s *Server) CreateLocation(ctx context.Context, req apigen.CreateLocationRe
 	if err := s.Store.CreateLocation(ctx, l); err != nil {
 		return nil, err
 	}
-	al, err := s.toAPI(ctx, l)
+	al, err := s.toAPI(ctx, l, a)
 	if err != nil {
 		return nil, err
 	}
 	return apigen.CreateLocation201JSONResponse(al), nil
 }
 
+// UpdateLocation は地点を更新する。家族の地点はメンバーなら誰でも更新できる。所有者（個人・家族）は変えない。
 func (s *Server) UpdateLocation(ctx context.Context, req apigen.UpdateLocationRequestObject) (apigen.UpdateLocationResponseObject, error) {
-	old, err := s.ownLocation(ctx, req.LocationId)
+	old, a, err := s.findLocation(ctx, req.LocationId)
 	if errors.Is(err, store.ErrNotFound) {
 		return apigen.UpdateLocation404JSONResponse{NotFoundJSONResponse: notFound()}, nil
 	}
@@ -176,7 +225,7 @@ func (s *Server) UpdateLocation(ctx context.Context, req apigen.UpdateLocationRe
 	} else if err != nil {
 		return nil, err
 	}
-	al, err := s.toAPI(ctx, l)
+	al, err := s.toAPI(ctx, l, a)
 	if err != nil {
 		return nil, err
 	}
@@ -188,12 +237,15 @@ func conflict() apigen.UpdateLocation409JSONResponse {
 }
 
 func (s *Server) DeleteLocation(ctx context.Context, req apigen.DeleteLocationRequestObject) (apigen.DeleteLocationResponseObject, error) {
-	l, err := s.ownLocation(ctx, req.LocationId)
+	l, a, err := s.findLocation(ctx, req.LocationId)
 	if errors.Is(err, store.ErrNotFound) {
 		return apigen.DeleteLocation404JSONResponse{NotFoundJSONResponse: notFound()}, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !a.canDelete(l) {
+		return apigen.DeleteLocation403JSONResponse{ForbiddenJSONResponse: apigen.ForbiddenJSONResponse(errBody("forbidden", "家族の地点は、管理者と登録した人だけが削除できます"))}, nil
 	}
 	if err := s.Store.DeleteLocation(ctx, l); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err
@@ -205,7 +257,7 @@ func (s *Server) DeleteLocation(ctx context.Context, req apigen.DeleteLocationRe
 }
 
 func (s *Server) GetTimeline(ctx context.Context, req apigen.GetTimelineRequestObject) (apigen.GetTimelineResponseObject, error) {
-	l, err := s.ownLocation(ctx, req.LocationId)
+	l, _, err := s.findLocation(ctx, req.LocationId)
 	if errors.Is(err, store.ErrNotFound) {
 		return apigen.GetTimeline404JSONResponse{NotFoundJSONResponse: notFound()}, nil
 	}
@@ -249,16 +301,6 @@ func (s *Server) GetTimeline(ctx context.Context, req apigen.GetTimelineRequestO
 		out.NextCursor = &next
 	}
 	return out, nil
-}
-
-// ownLocation はログイン中の利用者の地点を取得する。所有者のキーはトークンから引いた userId で作るため、
-// 他人の地点の ID を指定しても ErrNotFound になる（IDOR 対策。存在の有無も漏らさないよう 404 で返す）。
-func (s *Server) ownLocation(ctx context.Context, id string) (store.Location, error) {
-	u, err := mustUser(ctx)
-	if err != nil {
-		return store.Location{}, err
-	}
-	return s.Store.GetLocation(ctx, u.OwnerKey(), id)
 }
 
 // fill は入力値を検証して地点に反映する。入力の誤りは msg で返す。
@@ -328,8 +370,8 @@ func parseCoord(s string) (lat, lon float64, err error) {
 	return lat, lon, err
 }
 
-// toAPI は地点を API の形にする。正確な座標・住所は本人の画面表示のときだけ復号する。
-func (s *Server) toAPI(ctx context.Context, l store.Location) (apigen.Location, error) {
+// toAPI は地点を API の形にする。正確な座標・住所は、見る権限のある人の画面表示のときだけ復号する。
+func (s *Server) toAPI(ctx context.Context, l store.Location, a access) (apigen.Location, error) {
 	pt, err := s.Sealer.Open(ctx, l.CoordEnc, []byte(l.ID))
 	if err != nil {
 		return apigen.Location{}, fmt.Errorf("open coord: %w", err)
@@ -343,6 +385,11 @@ func (s *Server) toAPI(ctx context.Context, l store.Location) (apigen.Location, 
 		Geohash6: l.Geohash6, AreaName: l.AreaName, IsCoastal: l.IsCoastal, HazardSettings: toAPISettings(l.HazardSettings),
 		Version: l.Version, CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt, CurrentLevels: []apigen.CurrentLevel{},
 	}
+	owner, canDelete := apigen.LocationOwnerPersonal, a.canDelete(l)
+	if store.OrgIDFromOwnerKey(l.OwnerKey) != "" {
+		owner = apigen.LocationOwnerFamily
+	}
+	out.Owner, out.CanDelete = &owner, &canDelete
 	if l.TsunamiName != "" {
 		n := l.TsunamiName
 		out.TsunamiAreaName = &n
