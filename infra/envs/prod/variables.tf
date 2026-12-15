@@ -70,3 +70,21 @@ variable "ingest_interval_minutes" {
     error_message = "ingest_interval_minutes は 1〜5 の整数にしてください"
   }
 }
+
+variable "waf_managed_rules_block" {
+  description = "WAF の共通ルール・既知の悪性入力で遮断する。最初は false（記録だけ）にし、メトリクスで誤検知がないことを確かめてから true にする（IP の評判リスト・レート制限は常に遮断）"
+  type        = bool
+  default     = false
+}
+
+variable "waf_rate_limit" {
+  description = "WAF: 1つの IP からの5分あたりのリクエスト数の上限（全体）"
+  type        = number
+  default     = 2000
+}
+
+variable "waf_invite_rate_limit" {
+  description = "WAF: 1つの IP からの5分あたりの招待の受け入れ（/api/invites/）の上限。トークンの総当たりを防ぐ"
+  type        = number
+  default     = 10
+}

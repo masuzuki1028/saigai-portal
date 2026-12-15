@@ -8,3 +8,6 @@ alarm_email = "alerts@example.com"
 
 # 最初のデプロイが終わったら true（取り込みの定期実行を動かす）
 # ingest_enabled = false
+
+# WAF: 最初は共通ルール・既知の悪性入力を記録だけにする。誤検知がないことを確かめてから true（遮断）
+# waf_managed_rules_block = false
