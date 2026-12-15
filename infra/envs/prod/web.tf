@@ -209,7 +209,6 @@ data "aws_cloudfront_origin_request_policy" "all_except_host" {
 }
 
 #trivy:ignore:AVD-AWS-0010 アクセスログは費用を抑えるため出さない（API Gateway のアクセスログで代替）
-#trivy:ignore:AVD-AWS-0011 WAF は Phase 2 で導入する（docs/07 7章）
 resource "aws_cloudfront_distribution" "web" {
   enabled             = true
   is_ipv6_enabled     = true
@@ -218,6 +217,7 @@ resource "aws_cloudfront_distribution" "web" {
   aliases             = [local.app_domain]
   default_root_object = "index.html"
   comment             = "saigai prod"
+  web_acl_id          = aws_wafv2_web_acl.web.arn # WAF（waf.tf）
 
   origin {
     origin_id                = "web"

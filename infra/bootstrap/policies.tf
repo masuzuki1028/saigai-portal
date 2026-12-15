@@ -114,7 +114,7 @@ data "aws_iam_policy_document" "gha_deploy_iam" {
 locals {
   deploy_services = [
     "acm", "apigateway", "cloudfront", "cloudwatch", "cognito-idp", "dynamodb", "kms", "lambda",
-    "logs", "route53", "s3", "scheduler", "ses", "sns", "sqs",
+    "logs", "route53", "s3", "scheduler", "ses", "sns", "sqs", "wafv2",
   ]
 }
 
