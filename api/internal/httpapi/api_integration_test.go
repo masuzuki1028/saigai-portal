@@ -51,10 +51,18 @@ func (n *noopSender) DeleteUser(_ context.Context, p auth.Principal) error {
 
 func newServer(t *testing.T) (*httptest.Server, *noopSender) {
 	t.Helper()
+	srv, sender, _ := newServerWithStore(t)
+	return srv, sender
+}
+
+// newServerWithStore は store も返す（時計を進めるテスト用）。
+func newServerWithStore(t *testing.T) (*httptest.Server, *noopSender, *store.Store) {
+	t.Helper()
 	sealer, _ := crypto.NewAESGCM(bytes.Repeat([]byte{1}, 32))
 	sender := &noopSender{}
+	st := storetest.New(t)
 	s := &httpapi.Server{
-		Store: storetest.New(t), Resolver: area.StaticResolver{Points: area.DefaultStaticPoints},
+		Store: st, Resolver: area.StaticResolver{Points: area.DefaultStaticPoints},
 		Sealer: sealer, Notifier: sender, Accounts: sender, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	h, err := s.Handler(testVerifier{})
@@ -63,7 +71,7 @@ func newServer(t *testing.T) (*httptest.Server, *noopSender) {
 	}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return srv, sender
+	return srv, sender, st
 }
 
 // call はリクエストを送り、レスポンスが OpenAPI のスキーマに合っているかも確認する（kin-openapi）。
@@ -246,8 +254,11 @@ func TestAuthorization(t *testing.T) {
 	}
 }
 
+// testMemberID は認可テストで使うメンバーの ID（存在しない ID。形だけ正しい）。
+const testMemberID = "01J00000000000000000000000"
+
 func allCases(locID string, upd any) []authzCase {
-	return []authzCase{
+	return append(familyCases(locID, testMemberID), []authzCase{
 		{http.MethodGet, "/api/me", nil},
 		{http.MethodGet, "/api/me/notification-settings", nil},
 		{http.MethodPut, "/api/me/notification-settings", map[string]any{"emailEnabled": true}},
@@ -259,7 +270,7 @@ func allCases(locID string, upd any) []authzCase {
 		{http.MethodDelete, "/api/locations/" + locID, nil},
 		{http.MethodGet, "/api/locations/" + locID + "/timeline", nil},
 		{http.MethodPost, "/api/me/delete", map[string]any{"confirm": "delete"}},
-	}
+	}...)
 }
 
 func TestDeleteAccount(t *testing.T) {
@@ -293,7 +304,7 @@ func TestAuthzCoversAllOperations(t *testing.T) {
 	}
 	covered := map[string]bool{}
 	for _, c := range allCases("{locationId}", nil) {
-		covered[c.method+" "+strings.TrimPrefix(c.path, "/api")] = true
+		covered[c.method+" "+strings.ReplaceAll(strings.TrimPrefix(c.path, "/api"), testMemberID, "{memberId}")] = true
 	}
 	for path, item := range spec.Paths.Map() {
 		for method, op := range item.Operations() {

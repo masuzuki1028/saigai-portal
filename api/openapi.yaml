@@ -36,12 +36,33 @@ paths:
                 $ref: "#/components/schemas/Me"
         "401":
           $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: putMe
+      description: 家族に見せる名前を設定する（docs/12 3章）。空にすると消える
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MeUpdate"
+      responses:
+        "200":
+          description: 更新後のユーザー
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /me/delete:
     post:
       operationId: deleteAccount
       description: |
         退会する。登録した地点・タイムライン・設定をすべて削除する（docs/04_data_model.md 8章）。
+        家族の owner なら、一番前から参加しているメンバーに owner を引き継ぐ。ほかにメンバーがいなければ家族を削除する（docs/12 8章）。
         取り消せない操作のため、確認の文字列を送らせる。
       requestBody:
         required: true
@@ -112,9 +133,10 @@ paths:
   /locations:
     get:
       operationId: listLocations
+      description: 自分の地点と、家族の地点（家族に入っていれば）の一覧
       responses:
         "200":
-          description: 自分の地点の一覧
+          description: 地点の一覧
           content:
             application/json:
               schema:
@@ -141,7 +163,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "409":
-          description: 地点の上限に達している
+          description: 地点の上限に達している／家族に入っていないのに家族の地点として登録しようとした
           content:
             application/json:
               schema:
@@ -194,6 +216,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     delete:
       operationId: deleteLocation
+      description: 家族の地点は、owner と、その地点を登録したメンバーだけが削除できる（docs/12 4.2）
       responses:
         "204":
           description: 削除した
@@ -201,8 +224,36 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /locations/{locationId}/move-to-family:
+    parameters:
+      - $ref: "#/components/parameters/LocationId"
+    post:
+      operationId: moveLocationToFamily
+      description: 自分の個人の地点を、家族の地点に移す（一方向。タイムラインも引き継ぐ。docs/12 D2）
+      responses:
+        "200":
+          description: 移したあとの地点
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Location"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 家族に入っていない／家族の地点の上限に達している
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /locations/{locationId}/timeline:
     parameters:
@@ -236,6 +287,214 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /family:
+    get:
+      operationId: getFamily
+      description: 自分の家族（docs/12）。家族はトークンの利用者から引き、ID は受け取らない
+      responses:
+        "200":
+          description: 家族
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Family"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createFamily
+      description: 家族を作る（自分が owner になる）。1人が入れる家族は1つだけ（docs/12 D1）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FamilyInput"
+      responses:
+        "201":
+          description: 作った家族
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Family"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: すでに家族に入っている
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: updateFamily
+      description: 家族の名前を変える（owner だけ）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FamilyInput"
+      responses:
+        "200":
+          description: 更新後の家族
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Family"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /family/delete:
+    post:
+      operationId: deleteFamily
+      description: |
+        家族を削除する（owner だけ）。家族の地点・タイムライン・招待もすべて消える。
+        取り消せない操作のため、確認の文字列を送らせる。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm:
+                  type: string
+                  enum: [delete]
+      responses:
+        "204":
+          description: 削除した
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /family/invites:
+    post:
+      operationId: createFamilyInvite
+      description: |
+        招待を作る（owner だけ）。1つの招待で1人だけ参加でき、72時間で失効する（docs/12 D4）。
+        トークンはこのときだけ返す。画面は `<サイト>/invite#<token>` の形で共有する（フラグメントはサーバーに送られない）
+      responses:
+        "201":
+          description: 作った招待
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FamilyInvite"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: メンバーか有効な招待の上限に達している
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /family/leave:
+    post:
+      operationId: leaveFamily
+      description: 家族から抜ける（member だけ。owner は家族を削除するか退会する）。自分が登録した家族の地点は家族に残る
+      responses:
+        "204":
+          description: 抜けた
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: owner は抜けられない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /family/members/{memberId}:
+    parameters:
+      - name: memberId
+        in: path
+        required: true
+        description: 家族の中だけで使うメンバーの ID（userId ではない）
+        schema:
+          type: string
+          pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+    delete:
+      operationId: removeFamilyMember
+      description: メンバーを家族から外す（owner だけ。自分は外せない）
+      responses:
+        "204":
+          description: 外した
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 自分は外せない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /invites/accept:
+    post:
+      operationId: acceptInvite
+      description: 招待を受け入れて家族に入る。使い終わった・期限が切れた・存在しない招待は区別せずに 410 を返す
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  pattern: "^[A-Za-z0-9_-]{43}$"
+      responses:
+        "200":
+          description: 参加した家族
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Family"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: すでに家族に入っている／家族のメンバーの上限に達している
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: 招待が使えない（使用済み・期限切れ・存在しない）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
 components:
   securitySchemes:
@@ -271,6 +530,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: 見ることはできるが、その操作の権限がない（家族の member が owner の操作をしたときなど）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
 
   schemas:
     Error:
@@ -300,6 +565,19 @@ components:
           $ref: "#/components/schemas/Plan"
         locationLimit:
           type: integer
+        displayName:
+          type: string
+          description: 家族に見せる名前（未設定なら返さない）
+        inFamily:
+          type: boolean
+          description: 家族に入っているか
+
+    MeUpdate:
+      type: object
+      properties:
+        displayName:
+          type: string
+          maxLength: 20
 
     Plan:
       type: string
@@ -406,6 +684,13 @@ components:
           $ref: "#/components/schemas/RadiusM"
         hazardSettings:
           $ref: "#/components/schemas/HazardSettings"
+        owner:
+          $ref: "#/components/schemas/LocationOwner"
+
+    LocationOwner:
+      type: string
+      enum: [personal, family]
+      description: 自分だけの地点（personal）か、家族の地点（family）か。登録のときに省略すると personal
 
     LocationUpdate:
       allOf:
@@ -467,6 +752,11 @@ components:
             $ref: "#/components/schemas/CurrentLevel"
         version:
           type: integer
+        owner:
+          $ref: "#/components/schemas/LocationOwner"
+        canDelete:
+          type: boolean
+          description: この利用者が削除できるか（家族の地点は owner と登録したメンバーだけ）
         createdAt:
           type: string
           format: date-time
@@ -531,3 +821,64 @@ components:
             $ref: "#/components/schemas/TimelineItem"
         nextCursor:
           type: string
+
+    FamilyRole:
+      type: string
+      enum: [owner, member]
+
+    FamilyInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 20
+
+    FamilyMember:
+      type: object
+      required: [memberId, role, isMe, joinedAt]
+      properties:
+        memberId:
+          type: string
+          description: 家族の中だけで使う ID（userId ではない）
+        displayName:
+          type: string
+          description: 家族に見せる名前。未設定なら返さない（メールアドレスは返さない）
+        role:
+          $ref: "#/components/schemas/FamilyRole"
+        isMe:
+          type: boolean
+        joinedAt:
+          type: string
+          format: date-time
+
+    Family:
+      type: object
+      required: [name, role, members, memberLimit, locationCount, locationLimit]
+      properties:
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/FamilyRole"
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/FamilyMember"
+        memberLimit:
+          type: integer
+        locationCount:
+          type: integer
+        locationLimit:
+          type: integer
+
+    FamilyInvite:
+      type: object
+      required: [token, expiresAt]
+      properties:
+        token:
+          type: string
+          description: 招待のトークン（このときだけ返す。DB にはハッシュだけを保存する）
+        expiresAt:
+          type: string
+          format: date-time

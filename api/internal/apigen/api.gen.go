@@ -27,6 +27,24 @@ const (
 	BearerAuthScopes bearerAuthContextKey = "bearerAuth.Scopes"
 )
 
+// Defines values for FamilyRole.
+const (
+	Member FamilyRole = "member"
+	Owner  FamilyRole = "owner"
+)
+
+// Valid indicates whether the value is a known member of the FamilyRole enum.
+func (e FamilyRole) Valid() bool {
+	switch e {
+	case Member:
+		return true
+	case Owner:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Hazard.
 const (
 	Earthquake Hazard = "earthquake"
@@ -105,6 +123,24 @@ func (e Intensity) Valid() bool {
 	case Int7:
 		return true
 	case IntOff:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LocationOwner.
+const (
+	LocationOwnerFamily   LocationOwner = "family"
+	LocationOwnerPersonal LocationOwner = "personal"
+)
+
+// Valid indicates whether the value is a known member of the LocationOwner enum.
+func (e LocationOwner) Valid() bool {
+	switch e {
+	case LocationOwnerFamily:
+		return true
+	case LocationOwnerPersonal:
 		return true
 	default:
 		return false
@@ -228,15 +264,30 @@ func (e TimelineItemStatus) Valid() bool {
 	}
 }
 
+// Defines values for DeleteFamilyJSONBodyConfirm.
+const (
+	DeleteFamilyJSONBodyConfirmDelete DeleteFamilyJSONBodyConfirm = "delete"
+)
+
+// Valid indicates whether the value is a known member of the DeleteFamilyJSONBodyConfirm enum.
+func (e DeleteFamilyJSONBodyConfirm) Valid() bool {
+	switch e {
+	case DeleteFamilyJSONBodyConfirmDelete:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DeleteAccountJSONBodyConfirm.
 const (
-	Delete DeleteAccountJSONBodyConfirm = "delete"
+	DeleteAccountJSONBodyConfirmDelete DeleteAccountJSONBodyConfirm = "delete"
 )
 
 // Valid indicates whether the value is a known member of the DeleteAccountJSONBodyConfirm enum.
 func (e DeleteAccountJSONBodyConfirm) Valid() bool {
 	switch e {
-	case Delete:
+	case DeleteAccountJSONBodyConfirmDelete:
 		return true
 	default:
 		return false
@@ -268,6 +319,44 @@ type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
+
+// Family defines model for Family.
+type Family struct {
+	LocationCount int            `json:"locationCount"`
+	LocationLimit int            `json:"locationLimit"`
+	MemberLimit   int            `json:"memberLimit"`
+	Members       []FamilyMember `json:"members"`
+	Name          string         `json:"name"`
+	Role          FamilyRole     `json:"role"`
+}
+
+// FamilyInput defines model for FamilyInput.
+type FamilyInput struct {
+	Name string `json:"name"`
+}
+
+// FamilyInvite defines model for FamilyInvite.
+type FamilyInvite struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Token 招待のトークン（このときだけ返す。DB にはハッシュだけを保存する）
+	Token string `json:"token"`
+}
+
+// FamilyMember defines model for FamilyMember.
+type FamilyMember struct {
+	// DisplayName 家族に見せる名前。未設定なら返さない（メールアドレスは返さない）
+	DisplayName *string   `json:"displayName,omitempty"`
+	IsMe        bool      `json:"isMe"`
+	JoinedAt    time.Time `json:"joinedAt"`
+
+	// MemberId 家族の中だけで使う ID（userId ではない）
+	MemberId string     `json:"memberId"`
+	Role     FamilyRole `json:"role"`
+}
+
+// FamilyRole defines model for FamilyRole.
+type FamilyRole string
 
 // Hazard defines model for Hazard.
 type Hazard string
@@ -312,7 +401,10 @@ type Location struct {
 	Address *string `json:"address,omitempty"`
 
 	// AreaName 市区町村名
-	AreaName  string    `json:"areaName"`
+	AreaName string `json:"areaName"`
+
+	// CanDelete この利用者が削除できるか（家族の地点は owner と登録したメンバーだけ）
+	CanDelete *bool     `json:"canDelete,omitempty"`
 	Coord     LatLon    `json:"coord"`
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -323,9 +415,12 @@ type Location struct {
 	Id             string         `json:"id"`
 
 	// IsCoastal 海岸線から約 5km 以内の地点か。true のときだけ津波の設定を表示する
-	IsCoastal bool    `json:"isCoastal"`
-	Name      string  `json:"name"`
-	RadiusM   RadiusM `json:"radiusM"`
+	IsCoastal bool   `json:"isCoastal"`
+	Name      string `json:"name"`
+
+	// Owner 自分だけの地点（personal）か、家族の地点（family）か。登録のときに省略すると personal
+	Owner   *LocationOwner `json:"owner,omitempty"`
+	RadiusM RadiusM        `json:"radiusM"`
 
 	// TsunamiAreaName 沿岸の地点が属する津波予報区（例 "新潟県上中下越"）
 	TsunamiAreaName *string   `json:"tsunamiAreaName,omitempty"`
@@ -343,13 +438,19 @@ type LocationInput struct {
 	Coord          LatLon          `json:"coord"`
 	HazardSettings *HazardSettings `json:"hazardSettings,omitempty"`
 	Name           string          `json:"name"`
-	RadiusM        RadiusM         `json:"radiusM"`
+
+	// Owner 自分だけの地点（personal）か、家族の地点（family）か。登録のときに省略すると personal
+	Owner   *LocationOwner `json:"owner,omitempty"`
+	RadiusM RadiusM        `json:"radiusM"`
 }
 
 // LocationList defines model for LocationList.
 type LocationList struct {
 	Items []Location `json:"items"`
 }
+
+// LocationOwner 自分だけの地点（personal）か、家族の地点（family）か。登録のときに省略すると personal
+type LocationOwner string
 
 // LocationUpdate defines model for LocationUpdate.
 type LocationUpdate struct {
@@ -358,7 +459,10 @@ type LocationUpdate struct {
 	Coord          LatLon          `json:"coord"`
 	HazardSettings *HazardSettings `json:"hazardSettings,omitempty"`
 	Name           string          `json:"name"`
-	RadiusM        RadiusM         `json:"radiusM"`
+
+	// Owner 自分だけの地点（personal）か、家族の地点（family）か。登録のときに省略すると personal
+	Owner   *LocationOwner `json:"owner,omitempty"`
+	RadiusM RadiusM        `json:"radiusM"`
 
 	// Version 取得したときの version（楽観ロック）
 	Version int `json:"version"`
@@ -366,9 +470,19 @@ type LocationUpdate struct {
 
 // Me defines model for Me.
 type Me struct {
+	// DisplayName 家族に見せる名前（未設定なら返さない）
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// InFamily 家族に入っているか
+	InFamily      *bool  `json:"inFamily,omitempty"`
 	LocationLimit int    `json:"locationLimit"`
 	Plan          Plan   `json:"plan"`
 	UserId        string `json:"userId"`
+}
+
+// MeUpdate defines model for MeUpdate.
+type MeUpdate struct {
+	DisplayName *string `json:"displayName,omitempty"`
 }
 
 // NotificationSettings defines model for NotificationSettings.
@@ -433,6 +547,9 @@ type LocationId = string
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
 
+// Forbidden defines model for Forbidden.
+type Forbidden = Error
+
 // NotFound defines model for NotFound.
 type NotFound = Error
 
@@ -441,6 +558,19 @@ type Unauthorized = Error
 
 // bearerAuthContextKey is the context key for bearerAuth security scheme
 type bearerAuthContextKey string
+
+// DeleteFamilyJSONBody defines parameters for DeleteFamily.
+type DeleteFamilyJSONBody struct {
+	Confirm DeleteFamilyJSONBodyConfirm `json:"confirm"`
+}
+
+// DeleteFamilyJSONBodyConfirm defines parameters for DeleteFamily.
+type DeleteFamilyJSONBodyConfirm string
+
+// AcceptInviteJSONBody defines parameters for AcceptInvite.
+type AcceptInviteJSONBody struct {
+	Token string `json:"token"`
+}
 
 // GetTimelineParams defines parameters for GetTimeline.
 type GetTimelineParams struct {
@@ -458,11 +588,26 @@ type DeleteAccountJSONBody struct {
 // DeleteAccountJSONBodyConfirm defines parameters for DeleteAccount.
 type DeleteAccountJSONBodyConfirm string
 
+// UpdateFamilyJSONRequestBody defines body for UpdateFamily for application/json ContentType.
+type UpdateFamilyJSONRequestBody = FamilyInput
+
+// CreateFamilyJSONRequestBody defines body for CreateFamily for application/json ContentType.
+type CreateFamilyJSONRequestBody = FamilyInput
+
+// DeleteFamilyJSONRequestBody defines body for DeleteFamily for application/json ContentType.
+type DeleteFamilyJSONRequestBody DeleteFamilyJSONBody
+
+// AcceptInviteJSONRequestBody defines body for AcceptInvite for application/json ContentType.
+type AcceptInviteJSONRequestBody AcceptInviteJSONBody
+
 // CreateLocationJSONRequestBody defines body for CreateLocation for application/json ContentType.
 type CreateLocationJSONRequestBody = LocationInput
 
 // UpdateLocationJSONRequestBody defines body for UpdateLocation for application/json ContentType.
 type UpdateLocationJSONRequestBody = LocationUpdate
+
+// PutMeJSONRequestBody defines body for PutMe for application/json ContentType.
+type PutMeJSONRequestBody = MeUpdate
 
 // DeleteAccountJSONRequestBody defines body for DeleteAccount for application/json ContentType.
 type DeleteAccountJSONRequestBody DeleteAccountJSONBody
@@ -473,8 +618,32 @@ type PutNotificationSettingsJSONRequestBody = NotificationSettings
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
+	// (GET /family)
+	GetFamily(w http.ResponseWriter, r *http.Request)
+
+	// (PATCH /family)
+	UpdateFamily(w http.ResponseWriter, r *http.Request)
+
+	// (POST /family)
+	CreateFamily(w http.ResponseWriter, r *http.Request)
+
+	// (POST /family/delete)
+	DeleteFamily(w http.ResponseWriter, r *http.Request)
+
+	// (POST /family/invites)
+	CreateFamilyInvite(w http.ResponseWriter, r *http.Request)
+
+	// (POST /family/leave)
+	LeaveFamily(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /family/members/{memberId})
+	RemoveFamilyMember(w http.ResponseWriter, r *http.Request, memberId string)
+
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+
+	// (POST /invites/accept)
+	AcceptInvite(w http.ResponseWriter, r *http.Request)
 
 	// (GET /locations)
 	ListLocations(w http.ResponseWriter, r *http.Request)
@@ -491,11 +660,17 @@ type ServerInterface interface {
 	// (PUT /locations/{locationId})
 	UpdateLocation(w http.ResponseWriter, r *http.Request, locationId LocationId)
 
+	// (POST /locations/{locationId}/move-to-family)
+	MoveLocationToFamily(w http.ResponseWriter, r *http.Request, locationId LocationId)
+
 	// (GET /locations/{locationId}/timeline)
 	GetTimeline(w http.ResponseWriter, r *http.Request, locationId LocationId, params GetTimelineParams)
 
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /me)
+	PutMe(w http.ResponseWriter, r *http.Request)
 
 	// (POST /me/delete)
 	DeleteAccount(w http.ResponseWriter, r *http.Request)
@@ -519,11 +694,183 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// GetFamily operation middleware
+func (siw *ServerInterfaceWrapper) GetFamily(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFamily(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateFamily operation middleware
+func (siw *ServerInterfaceWrapper) UpdateFamily(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateFamily(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateFamily operation middleware
+func (siw *ServerInterfaceWrapper) CreateFamily(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateFamily(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteFamily operation middleware
+func (siw *ServerInterfaceWrapper) DeleteFamily(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteFamily(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateFamilyInvite operation middleware
+func (siw *ServerInterfaceWrapper) CreateFamilyInvite(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateFamilyInvite(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LeaveFamily operation middleware
+func (siw *ServerInterfaceWrapper) LeaveFamily(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LeaveFamily(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveFamilyMember operation middleware
+func (siw *ServerInterfaceWrapper) RemoveFamilyMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveFamilyMember(w, r, memberId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcceptInvite operation middleware
+func (siw *ServerInterfaceWrapper) AcceptInvite(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptInvite(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -669,6 +1016,38 @@ func (siw *ServerInterfaceWrapper) UpdateLocation(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// MoveLocationToFamily operation middleware
+func (siw *ServerInterfaceWrapper) MoveLocationToFamily(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "locationId" -------------
+	var locationId LocationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "locationId", r.PathValue("locationId"), &locationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "locationId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MoveLocationToFamily(w, r, locationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTimeline operation middleware
 func (siw *ServerInterfaceWrapper) GetTimeline(w http.ResponseWriter, r *http.Request) {
 
@@ -741,6 +1120,26 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutMe operation middleware
+func (siw *ServerInterfaceWrapper) PutMe(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutMe(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -950,14 +1349,24 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/family", wrapper.GetFamily)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/family", wrapper.UpdateFamily)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/family", wrapper.CreateFamily)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/family/delete", wrapper.DeleteFamily)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/family/invites", wrapper.CreateFamilyInvite)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/family/leave", wrapper.LeaveFamily)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/family/members/{memberId}", wrapper.RemoveFamilyMember)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invites/accept", wrapper.AcceptInvite)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/locations", wrapper.ListLocations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/locations", wrapper.CreateLocation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/locations/{locationId}", wrapper.DeleteLocation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/locations/{locationId}", wrapper.GetLocation)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/locations/{locationId}", wrapper.UpdateLocation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/locations/{locationId}/move-to-family", wrapper.MoveLocationToFamily)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/locations/{locationId}/timeline", wrapper.GetTimeline)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me", wrapper.PutMe)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/delete", wrapper.DeleteAccount)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/notification-settings", wrapper.GetNotificationSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/notification-settings", wrapper.PutNotificationSettings)
@@ -968,9 +1377,494 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 type BadRequestJSONResponse Error
 
+type ForbiddenJSONResponse Error
+
 type NotFoundJSONResponse Error
 
 type UnauthorizedJSONResponse Error
+
+type GetFamilyRequestObject struct {
+}
+
+type GetFamilyResponseObject interface {
+	VisitGetFamilyResponse(w http.ResponseWriter) error
+}
+
+type GetFamily200JSONResponse Family
+
+func (response GetFamily200JSONResponse) VisitGetFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFamily401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetFamily401JSONResponse) VisitGetFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFamily404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetFamily404JSONResponse) VisitGetFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFamilyRequestObject struct {
+	Body *UpdateFamilyJSONRequestBody
+}
+
+type UpdateFamilyResponseObject interface {
+	VisitUpdateFamilyResponse(w http.ResponseWriter) error
+}
+
+type UpdateFamily200JSONResponse Family
+
+func (response UpdateFamily200JSONResponse) VisitUpdateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFamily400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UpdateFamily400JSONResponse) VisitUpdateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFamily401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateFamily401JSONResponse) VisitUpdateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFamily403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateFamily403JSONResponse) VisitUpdateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFamily404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdateFamily404JSONResponse) VisitUpdateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyRequestObject struct {
+	Body *CreateFamilyJSONRequestBody
+}
+
+type CreateFamilyResponseObject interface {
+	VisitCreateFamilyResponse(w http.ResponseWriter) error
+}
+
+type CreateFamily201JSONResponse Family
+
+func (response CreateFamily201JSONResponse) VisitCreateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamily400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateFamily400JSONResponse) VisitCreateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamily401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateFamily401JSONResponse) VisitCreateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamily409JSONResponse Error
+
+func (response CreateFamily409JSONResponse) VisitCreateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFamilyRequestObject struct {
+	Body *DeleteFamilyJSONRequestBody
+}
+
+type DeleteFamilyResponseObject interface {
+	VisitDeleteFamilyResponse(w http.ResponseWriter) error
+}
+
+type DeleteFamily204Response struct {
+}
+
+func (response DeleteFamily204Response) VisitDeleteFamilyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteFamily400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteFamily400JSONResponse) VisitDeleteFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFamily401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteFamily401JSONResponse) VisitDeleteFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFamily403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteFamily403JSONResponse) VisitDeleteFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFamily404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteFamily404JSONResponse) VisitDeleteFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyInviteRequestObject struct {
+}
+
+type CreateFamilyInviteResponseObject interface {
+	VisitCreateFamilyInviteResponse(w http.ResponseWriter) error
+}
+
+type CreateFamilyInvite201JSONResponse FamilyInvite
+
+func (response CreateFamilyInvite201JSONResponse) VisitCreateFamilyInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyInvite401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateFamilyInvite401JSONResponse) VisitCreateFamilyInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyInvite403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateFamilyInvite403JSONResponse) VisitCreateFamilyInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyInvite404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateFamilyInvite404JSONResponse) VisitCreateFamilyInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyInvite409JSONResponse Error
+
+func (response CreateFamilyInvite409JSONResponse) VisitCreateFamilyInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LeaveFamilyRequestObject struct {
+}
+
+type LeaveFamilyResponseObject interface {
+	VisitLeaveFamilyResponse(w http.ResponseWriter) error
+}
+
+type LeaveFamily204Response struct {
+}
+
+func (response LeaveFamily204Response) VisitLeaveFamilyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type LeaveFamily401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response LeaveFamily401JSONResponse) VisitLeaveFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LeaveFamily404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response LeaveFamily404JSONResponse) VisitLeaveFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LeaveFamily409JSONResponse Error
+
+func (response LeaveFamily409JSONResponse) VisitLeaveFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFamilyMemberRequestObject struct {
+	MemberId string `json:"memberId"`
+}
+
+type RemoveFamilyMemberResponseObject interface {
+	VisitRemoveFamilyMemberResponse(w http.ResponseWriter) error
+}
+
+type RemoveFamilyMember204Response struct {
+}
+
+func (response RemoveFamilyMember204Response) VisitRemoveFamilyMemberResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveFamilyMember400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RemoveFamilyMember400JSONResponse) VisitRemoveFamilyMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFamilyMember401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response RemoveFamilyMember401JSONResponse) VisitRemoveFamilyMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFamilyMember403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RemoveFamilyMember403JSONResponse) VisitRemoveFamilyMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFamilyMember404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RemoveFamilyMember404JSONResponse) VisitRemoveFamilyMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFamilyMember409JSONResponse Error
+
+func (response RemoveFamilyMember409JSONResponse) VisitRemoveFamilyMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetHealthRequestObject struct {
 }
@@ -989,6 +1883,84 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptInviteRequestObject struct {
+	Body *AcceptInviteJSONRequestBody
+}
+
+type AcceptInviteResponseObject interface {
+	VisitAcceptInviteResponse(w http.ResponseWriter) error
+}
+
+type AcceptInvite200JSONResponse Family
+
+func (response AcceptInvite200JSONResponse) VisitAcceptInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptInvite400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response AcceptInvite400JSONResponse) VisitAcceptInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptInvite401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AcceptInvite401JSONResponse) VisitAcceptInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptInvite409JSONResponse Error
+
+func (response AcceptInvite409JSONResponse) VisitAcceptInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptInvite410JSONResponse Error
+
+func (response AcceptInvite410JSONResponse) VisitAcceptInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1132,6 +2104,20 @@ func (response DeleteLocation401JSONResponse) VisitDeleteLocationResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLocation403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteLocation403JSONResponse) VisitDeleteLocationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1293,6 +2279,84 @@ func (response UpdateLocation409JSONResponse) VisitUpdateLocationResponse(w http
 	return err
 }
 
+type MoveLocationToFamilyRequestObject struct {
+	LocationId LocationId `json:"locationId"`
+}
+
+type MoveLocationToFamilyResponseObject interface {
+	VisitMoveLocationToFamilyResponse(w http.ResponseWriter) error
+}
+
+type MoveLocationToFamily200JSONResponse Location
+
+func (response MoveLocationToFamily200JSONResponse) VisitMoveLocationToFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLocationToFamily400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response MoveLocationToFamily400JSONResponse) VisitMoveLocationToFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLocationToFamily401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response MoveLocationToFamily401JSONResponse) VisitMoveLocationToFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLocationToFamily404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response MoveLocationToFamily404JSONResponse) VisitMoveLocationToFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLocationToFamily409JSONResponse Error
+
+func (response MoveLocationToFamily409JSONResponse) VisitMoveLocationToFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTimelineRequestObject struct {
 	LocationId LocationId `json:"locationId"`
 	Params     GetTimelineParams
@@ -1382,6 +2446,56 @@ func (response GetMe200JSONResponse) VisitGetMeResponse(w http.ResponseWriter) e
 type GetMe401JSONResponse struct{ UnauthorizedJSONResponse }
 
 func (response GetMe401JSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutMeRequestObject struct {
+	Body *PutMeJSONRequestBody
+}
+
+type PutMeResponseObject interface {
+	VisitPutMeResponse(w http.ResponseWriter) error
+}
+
+type PutMe200JSONResponse Me
+
+func (response PutMe200JSONResponse) VisitPutMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutMe400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response PutMe400JSONResponse) VisitPutMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutMe401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PutMe401JSONResponse) VisitPutMeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -1568,8 +2682,32 @@ func (response SendTestNotification409JSONResponse) VisitSendTestNotificationRes
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
+	// (GET /family)
+	GetFamily(ctx context.Context, request GetFamilyRequestObject) (GetFamilyResponseObject, error)
+
+	// (PATCH /family)
+	UpdateFamily(ctx context.Context, request UpdateFamilyRequestObject) (UpdateFamilyResponseObject, error)
+
+	// (POST /family)
+	CreateFamily(ctx context.Context, request CreateFamilyRequestObject) (CreateFamilyResponseObject, error)
+
+	// (POST /family/delete)
+	DeleteFamily(ctx context.Context, request DeleteFamilyRequestObject) (DeleteFamilyResponseObject, error)
+
+	// (POST /family/invites)
+	CreateFamilyInvite(ctx context.Context, request CreateFamilyInviteRequestObject) (CreateFamilyInviteResponseObject, error)
+
+	// (POST /family/leave)
+	LeaveFamily(ctx context.Context, request LeaveFamilyRequestObject) (LeaveFamilyResponseObject, error)
+
+	// (DELETE /family/members/{memberId})
+	RemoveFamilyMember(ctx context.Context, request RemoveFamilyMemberRequestObject) (RemoveFamilyMemberResponseObject, error)
+
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+
+	// (POST /invites/accept)
+	AcceptInvite(ctx context.Context, request AcceptInviteRequestObject) (AcceptInviteResponseObject, error)
 
 	// (GET /locations)
 	ListLocations(ctx context.Context, request ListLocationsRequestObject) (ListLocationsResponseObject, error)
@@ -1586,11 +2724,17 @@ type StrictServerInterface interface {
 	// (PUT /locations/{locationId})
 	UpdateLocation(ctx context.Context, request UpdateLocationRequestObject) (UpdateLocationResponseObject, error)
 
+	// (POST /locations/{locationId}/move-to-family)
+	MoveLocationToFamily(ctx context.Context, request MoveLocationToFamilyRequestObject) (MoveLocationToFamilyResponseObject, error)
+
 	// (GET /locations/{locationId}/timeline)
 	GetTimeline(ctx context.Context, request GetTimelineRequestObject) (GetTimelineResponseObject, error)
 
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+
+	// (PUT /me)
+	PutMe(ctx context.Context, request PutMeRequestObject) (PutMeResponseObject, error)
 
 	// (POST /me/delete)
 	DeleteAccount(ctx context.Context, request DeleteAccountRequestObject) (DeleteAccountResponseObject, error)
@@ -1634,6 +2778,197 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// GetFamily operation middleware
+func (sh *strictHandler) GetFamily(w http.ResponseWriter, r *http.Request) {
+	var request GetFamilyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetFamily(ctx, request.(GetFamilyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFamily")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFamilyResponseObject); ok {
+		if err := validResponse.VisitGetFamilyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateFamily operation middleware
+func (sh *strictHandler) UpdateFamily(w http.ResponseWriter, r *http.Request) {
+	var request UpdateFamilyRequestObject
+
+	var body UpdateFamilyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateFamily(ctx, request.(UpdateFamilyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateFamily")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateFamilyResponseObject); ok {
+		if err := validResponse.VisitUpdateFamilyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateFamily operation middleware
+func (sh *strictHandler) CreateFamily(w http.ResponseWriter, r *http.Request) {
+	var request CreateFamilyRequestObject
+
+	var body CreateFamilyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateFamily(ctx, request.(CreateFamilyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateFamily")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateFamilyResponseObject); ok {
+		if err := validResponse.VisitCreateFamilyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteFamily operation middleware
+func (sh *strictHandler) DeleteFamily(w http.ResponseWriter, r *http.Request) {
+	var request DeleteFamilyRequestObject
+
+	var body DeleteFamilyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteFamily(ctx, request.(DeleteFamilyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteFamily")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteFamilyResponseObject); ok {
+		if err := validResponse.VisitDeleteFamilyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateFamilyInvite operation middleware
+func (sh *strictHandler) CreateFamilyInvite(w http.ResponseWriter, r *http.Request) {
+	var request CreateFamilyInviteRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateFamilyInvite(ctx, request.(CreateFamilyInviteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateFamilyInvite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateFamilyInviteResponseObject); ok {
+		if err := validResponse.VisitCreateFamilyInviteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LeaveFamily operation middleware
+func (sh *strictHandler) LeaveFamily(w http.ResponseWriter, r *http.Request) {
+	var request LeaveFamilyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.LeaveFamily(ctx, request.(LeaveFamilyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LeaveFamily")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LeaveFamilyResponseObject); ok {
+		if err := validResponse.VisitLeaveFamilyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveFamilyMember operation middleware
+func (sh *strictHandler) RemoveFamilyMember(w http.ResponseWriter, r *http.Request, memberId string) {
+	var request RemoveFamilyMemberRequestObject
+
+	request.MemberId = memberId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveFamilyMember(ctx, request.(RemoveFamilyMemberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveFamilyMember")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveFamilyMemberResponseObject); ok {
+		if err := validResponse.VisitRemoveFamilyMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetHealth operation middleware
 func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	var request GetHealthRequestObject
@@ -1651,6 +2986,37 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcceptInvite operation middleware
+func (sh *strictHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
+	var request AcceptInviteRequestObject
+
+	var body AcceptInviteJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcceptInvite(ctx, request.(AcceptInviteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptInvite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptInviteResponseObject); ok {
+		if err := validResponse.VisitAcceptInviteResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -1798,6 +3164,32 @@ func (sh *strictHandler) UpdateLocation(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// MoveLocationToFamily operation middleware
+func (sh *strictHandler) MoveLocationToFamily(w http.ResponseWriter, r *http.Request, locationId LocationId) {
+	var request MoveLocationToFamilyRequestObject
+
+	request.LocationId = locationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MoveLocationToFamily(ctx, request.(MoveLocationToFamilyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MoveLocationToFamily")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MoveLocationToFamilyResponseObject); ok {
+		if err := validResponse.VisitMoveLocationToFamilyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetTimeline operation middleware
 func (sh *strictHandler) GetTimeline(w http.ResponseWriter, r *http.Request, locationId LocationId, params GetTimelineParams) {
 	var request GetTimelineRequestObject
@@ -1842,6 +3234,37 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutMe operation middleware
+func (sh *strictHandler) PutMe(w http.ResponseWriter, r *http.Request) {
+	var request PutMeRequestObject
+
+	var body PutMeJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutMe(ctx, request.(PutMeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutMe")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutMeResponseObject); ok {
+		if err := validResponse.VisitPutMeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -1964,60 +3387,86 @@ func (sh *strictHandler) SendTestNotification(w http.ResponseWriter, r *http.Req
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
