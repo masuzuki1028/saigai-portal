@@ -12,6 +12,10 @@ export type Intensity = components["schemas"]["Intensity"];
 export type RadiusM = components["schemas"]["RadiusM"];
 export type CurrentLevel = components["schemas"]["CurrentLevel"];
 export type ApiError = components["schemas"]["Error"];
+export type Me = components["schemas"]["Me"];
+export type Family = components["schemas"]["Family"];
+export type FamilyMember = components["schemas"]["FamilyMember"];
+export type LocationOwner = components["schemas"]["LocationOwner"];
 
 /** API のベース URL。本番は CloudFront で同一オリジンの /api。ローカルは NEXT_PUBLIC_API_BASE で指定する */
 export function apiBase(): string {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import type { HazardSettings, Location, RadiusM } from "@/lib/api/client";
 import { radiusOptions } from "@/lib/labels";
@@ -31,11 +31,13 @@ type Props = {
   initial: LocationFormValue;
   isCoastal: boolean;
   submitLabel: string;
+  /** 登録ボタンの前に出す追加の項目（登録先の選択など） */
+  extra?: ReactNode;
   onSubmit: (v: LocationFormValue & { coord: { lat: number; lon: number } }) => Promise<string | null>;
 };
 
 /** 地点の登録・編集フォーム（docs/03 C-04）。住所は任意で、地図のピンだけで登録できる */
-export function LocationForm({ initial, isCoastal, submitLabel, onSubmit }: Props) {
+export function LocationForm({ initial, isCoastal, submitLabel, extra, onSubmit }: Props) {
   const [v, setV] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -102,6 +104,8 @@ export function LocationForm({ initial, isCoastal, submitLabel, onSubmit }: Prop
       </label>
 
       <HazardSettingsFields value={v.hazardSettings} isCoastal={isCoastal} onChange={(hazardSettings) => setV({ ...v, hazardSettings })} />
+
+      {extra}
 
       <button type="submit" disabled={busy}>
         {busy ? "保存しています…" : submitLabel}

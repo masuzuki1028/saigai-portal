@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 
 import { renderLoggedIn } from "@/test/render";
 
@@ -24,5 +24,23 @@ describe("HomeScreen", () => {
   it("地点がないときは登録を促す", async () => {
     renderLoggedIn(<HomeScreen />, "empty");
     expect(await screen.findByText(/まだ地点が登録されていません/)).toBeInTheDocument();
+  });
+});
+
+describe("HomeScreen（家族）", () => {
+  it("家族の地点を先に並べ、「家族」のラベルを付ける。個人と家族の地点は別に数える", async () => {
+    renderLoggedIn(<HomeScreen />, "family");
+    const list = await screen.findByRole("list", { name: "登録した地点" });
+    const names = (await within(list).findAllByRole("link")).map((a) => a.textContent ?? "");
+    expect(names[0]).toMatch(/^実家家族/);
+    expect(names[1]).toMatch(/^学校家族/);
+    expect(names[2]).toMatch(/^自宅（/);
+    expect(await screen.findByRole("link", { name: "＋ 地点を追加" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "家族で地点を見守る" })).not.toBeInTheDocument();
+  });
+
+  it("家族に入っていなければ、家族の画面への入口を出す", async () => {
+    renderLoggedIn(<HomeScreen />, "normal");
+    expect(await screen.findByRole("link", { name: "家族で地点を見守る" })).toHaveAttribute("href", "/app/family");
   });
 });

@@ -12,6 +12,7 @@ export function LocationCard({ loc }: { loc: Location }) {
       <Link href={`/app/location?id=${loc.id}`} className="card-link">
         <span className="card-title">
           {loc.name}
+          {loc.owner === "family" && <span className="owner-label">家族</span>}
           <span className="muted">
             （{loc.areaName}・半径{loc.radiusM / 1000}km）
           </span>

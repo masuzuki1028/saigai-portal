@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { LOCAL_USERS, useAuth } from "@/lib/auth/AuthProvider";
+import { JOIN_PATH, pendingInvite } from "@/lib/family/pendingInvite";
 
 /**
  * ログイン。本番は Cognito のマネージドログイン（メール＋パスワード、MFA）に移る。
@@ -14,7 +15,8 @@ export function LoginScreen() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (token) router.replace("/app");
+    // 招待リンクから来たときは、ログインのあとで参加を確かめる画面に進む
+    if (token) router.replace(pendingInvite() ? JOIN_PATH : "/app");
   }, [token, router]);
 
   if (mode === "cognito") {
@@ -32,7 +34,7 @@ export function LoginScreen() {
           disabled={busy}
           onClick={() => {
             setBusy(true);
-            void login("/app");
+            void login(pendingInvite() ? JOIN_PATH : "/app");
           }}
         >
           {busy ? "ログイン画面に移動しています…" : "ログイン・新規登録"}
