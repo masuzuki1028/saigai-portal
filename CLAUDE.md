@@ -12,7 +12,7 @@
 | フロントエンド | Next.js（App Router, `output: 'export'` の静的出力）+ React + TypeScript | Next.js 16.4.2（セキュリティ修正のため2週間の例外）/ React 19.3.0 / TypeScript 5.9.3 |
 | 地図 | MapLibre GL JS + 国土地理院タイル | 6.12.0 |
 | Node.js | `web/.nvmrc` で固定、パッケージ管理は npm | 24.21.0 |
-| バックエンド | Go（AWS Lambda, `provided.al2023`, arm64）。`cmd/<関数名>/` が Lambda ごとの main、部品の組み立ては `internal/awsenv` | 1.26（toolchain 1.26.10、`api/go.mod`）/ aws-lambda-go 1.55.1 |
+| バックエンド | Go（AWS Lambda, `provided.al2023`, arm64）。`cmd/<関数名>/` が Lambda ごとの main、部品の組み立ては `internal/awsenv` | 1.26（toolchain 1.26.12（セキュリティ修正のため2週間の例外）、`api/go.mod`）/ aws-lambda-go 1.55.1 |
 | API | API Gateway HTTP API + JWT オーソライザ | - |
 | データ | DynamoDB（オンデマンド）、S3 | - |
 | 非同期処理 | SQS（+ DLQ）、EventBridge Scheduler | - |
