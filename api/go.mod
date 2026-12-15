@@ -2,7 +2,7 @@ module github.com/masuzuki1028/saigai-portal/api
 
 go 1.26.4
 
-toolchain go1.26.10
+toolchain go1.26.12
 
 tool github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 
