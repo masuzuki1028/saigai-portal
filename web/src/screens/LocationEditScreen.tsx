@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { initialValue, LocationForm, type LocationFormValue } from "@/components/LocationForm";
-import { errorMessage, type HazardSettings, type Location } from "@/lib/api/client";
+import { errorMessage, type HazardSettings, type Location, type LocationOwner } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth/AuthProvider";
 
 /** 新しい地点の初期値（docs/01_concept_overview.md 4.2） */
@@ -23,6 +23,23 @@ export function LocationEditScreen({ id }: { id: string | null }) {
   const router = useRouter();
   const [loc, setLoc] = useState<Location | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** 新規登録で選べる登録先（家族に入っていなければ null。docs/12 7章 C-03） */
+  const [owners, setOwners] = useState<{ personal: boolean; family: boolean } | null>(null);
+  const [owner, setOwner] = useState<LocationOwner>("personal");
+
+  useEffect(() => {
+    if (id || !token) return;
+    void (async () => {
+      const [me, locs] = await Promise.all([api.GET("/me"), api.GET("/locations")]);
+      if (!me.data?.inFamily || !locs.data) return;
+      const f = await api.GET("/family");
+      if (!f.data) return;
+      const personalCount = locs.data.items.filter((l) => l.owner !== "family").length;
+      const room = { personal: personalCount < me.data.locationLimit, family: f.data.locationCount < f.data.locationLimit };
+      setOwners(room);
+      setOwner(room.personal ? "personal" : "family");
+    })();
+  }, [api, id, token]);
 
   useEffect(() => {
     if (!id || !token) return;
@@ -36,7 +53,7 @@ export function LocationEditScreen({ id }: { id: string | null }) {
     const body = { name: v.name.trim(), coord: v.coord, radiusM: v.radiusM, hazardSettings: v.hazardSettings, ...(v.address.trim() ? { address: v.address.trim() } : {}) };
     const res = id && loc
       ? await api.PUT("/locations/{locationId}", { params: { path: { locationId: id } }, body: { ...body, version: loc.version } })
-      : await api.POST("/locations", { body });
+      : await api.POST("/locations", { body: owners ? { ...body, owner } : body });
     if (res.error || !res.data) return errorMessage(res.error);
     router.push(`/app/location?id=${res.data.id}`);
     return null;
@@ -63,14 +80,33 @@ export function LocationEditScreen({ id }: { id: string | null }) {
           initial={initialValue(DEFAULT_SETTINGS, loc ?? undefined)}
           isCoastal={loc?.isCoastal ?? false}
           submitLabel={editing ? "保存" : "登録"}
+          extra={
+            owners && (
+              <fieldset>
+                <legend>だれと見るか</legend>
+                <div className="radios">
+                  <label className="radio">
+                    <input type="radio" name="owner" checked={owner === "personal"} disabled={!owners.personal} onChange={() => setOwner("personal")} />
+                    自分だけ{!owners.personal && "（上限に達しています）"}
+                  </label>
+                  <label className="radio">
+                    <input type="radio" name="owner" checked={owner === "family"} disabled={!owners.family} onChange={() => setOwner("family")} />
+                    家族と共有{!owners.family && "（上限に達しています）"}
+                  </label>
+                </div>
+                <span className="muted">家族と共有すると、家族全員のホームに表示され、通知も家族に届きます。</span>
+              </fieldset>
+            )
+          }
           onSubmit={submit}
         />
       )}
-      {editing && loc && (
+      {editing && loc && loc.canDelete !== false && (
         <button type="button" className="danger" onClick={remove}>
           この地点を削除
         </button>
       )}
+      {editing && loc?.canDelete === false && <p className="muted">家族の地点は、家族の管理者と登録した人だけが削除できます。</p>}
     </AppShell>
   );
 }

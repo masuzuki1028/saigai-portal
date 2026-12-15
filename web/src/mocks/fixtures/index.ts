@@ -1,15 +1,21 @@
-import type { HazardSettings, Location, TimelineItem } from "@/lib/api/client";
+import type { Family, HazardSettings, Location, TimelineItem } from "@/lib/api/client";
 
 /**
  * シナリオ単位のモックデータ（docs/08_test_strategy.md 3章）。
  * 画面の開発（npm run dev:mock）・Vitest・Playwright で共通に使う。
  */
-export type ScenarioName = "normal" | "heavy-rain" | "earthquake" | "tsunami" | "empty";
+export type ScenarioName = "normal" | "heavy-rain" | "earthquake" | "tsunami" | "empty" | "family";
 
 export type ScenarioData = {
   label: string;
   locations: Location[];
   timelines: Record<string, TimelineItem[]>;
+  /** 家族に見せる名前 */
+  displayName?: string;
+  /** ログイン中の利用者の家族（docs/12）。件数は locations の owner から数える */
+  family?: Omit<Family, "locationCount">;
+  /** 家族の地点のうち、ほかのメンバーが登録したもの */
+  familyOthers?: string[];
 };
 
 export const defaultSettings: HazardSettings = {
@@ -43,6 +49,7 @@ function location(id: string, name: string, areaName: string, lat: number, lon: 
 const HOME = "01JHOME0000000000000000000";
 const OFFICE = "01JOFFICE00000000000000000";
 const PARENTS = "01JPARENTS0000000000000000";
+const SCHOOL = "01JSCHOOL00000000000000000";
 
 function item(id: string, issuedAt: string, extra: Partial<TimelineItem>): TimelineItem {
   return {
@@ -64,6 +71,28 @@ function item(id: string, issuedAt: string, extra: Partial<TimelineItem>): Timel
 
 export const scenarios: Record<ScenarioName, ScenarioData> = {
   empty: { label: "地点なし", locations: [], timelines: {} },
+  family: {
+    label: "家族共有（自分が管理者）",
+    displayName: "たろう",
+    family: {
+      name: "山田家",
+      role: "owner",
+      memberLimit: 10,
+      locationLimit: 5,
+      members: [
+        { memberId: "01JMEMBERME000000000000000", displayName: "たろう", role: "owner", isMe: true, joinedAt: t("2026-11-01T00:00:00Z") },
+        { memberId: "01JMEMBERHANAKO00000000000", displayName: "花子", role: "member", isMe: false, joinedAt: t("2026-11-02T00:00:00Z") },
+        { memberId: "01JMEMBERNONAME00000000000", role: "member", isMe: false, joinedAt: t("2026-11-03T00:00:00Z") },
+      ],
+    },
+    familyOthers: [SCHOOL],
+    locations: [
+      location(HOME, "自宅", "千代田区", 35.6812, 139.7671, { warnAreaCode: "13101", owner: "personal", canDelete: true }),
+      location(PARENTS, "実家", "長岡市", 37.4462, 138.8512, { warnAreaCode: "15202", owner: "family", canDelete: true }),
+      location(SCHOOL, "学校", "長岡市", 37.45, 138.86, { warnAreaCode: "15202", owner: "family", canDelete: true }),
+    ],
+    timelines: { [HOME]: [], [PARENTS]: [], [SCHOOL]: [] },
+  },
   normal: {
     label: "平常時",
     locations: [location(HOME, "自宅", "千代田区", 35.6812, 139.7671, { warnAreaCode: "13101" }), location(PARENTS, "実家", "長岡市", 37.4462, 138.8512, { warnAreaCode: "15202" })],
@@ -151,4 +180,7 @@ export const scenarios: Record<ScenarioName, ScenarioData> = {
   },
 };
 
-export const IDS = { HOME, PARENTS, OFFICE };
+export const IDS = { HOME, PARENTS, OFFICE, SCHOOL };
+
+/** モックで「期限切れ・使用済み」として扱う招待のトークン（43文字） */
+export const EXPIRED_INVITE = "e".repeat(43);

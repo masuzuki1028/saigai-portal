@@ -29,7 +29,7 @@
 | P-05 | 新規登録 | `/signup` | メール確認、規約同意 | MVP |
 | P-06 | パスワード再設定 | `/reset-password` | メール経由のリセット | MVP |
 | P-07 | 利用規約 / プライバシーポリシー / 免責 | `/terms` `/privacy` `/disclaimer` | 法務文書、データ出典のクレジット。`/.well-known/security.txt` も配置する | MVP |
-| P-08 | 招待受諾 | `/invite?token=...` | 家族/組織への招待の受諾 | Phase 2 |
+| P-08 | 招待受諾 | `/invite#<token>`（確認は `/app/family/join`） | 家族/組織への招待の受諾。トークンは URL のフラグメントに置く（→ [12](./12_family_sharing.md) 4.3） | Phase 2 |
 | P-09 | 状況確認の回答 | `/check?token=...` | 拠点名・発生した事象、「被害なし / 被害あり / 分からない」の選択、被害の内容（停電・建物・人・その他）、短いコメント。**ログイン不要**（ワンタイムリンク） | Phase 3 |
 
 ### 2.2 個人（toC）画面

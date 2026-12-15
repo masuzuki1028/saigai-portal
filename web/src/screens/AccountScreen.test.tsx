@@ -26,3 +26,17 @@ describe("AccountScreen", () => {
     expect(window.sessionStorage.getItem("saigai.localToken")).toBeNull();
   });
 });
+
+describe("AccountScreen（家族に見せる名前）", () => {
+  it("名前を保存し、家族のメンバーの一覧にも反映する", async () => {
+    renderLoggedIn(<AccountScreen />, "family");
+    const input = await screen.findByRole("textbox", { name: /名前（任意/ });
+    await waitFor(() => expect(input).toHaveValue("たろう"));
+    await userEvent.clear(input);
+    await userEvent.type(input, "父");
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("家族に見せる名前を保存しました");
+    expect(db.displayName).toBe("父");
+    expect(db.family?.members.find((m) => m.isMe)?.displayName).toBe("父");
+  });
+});

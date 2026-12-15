@@ -80,3 +80,29 @@ describe("LocationEditScreen（住所で探す）", () => {
     expect(await screen.findByText(/見つかりませんでした/)).toBeInTheDocument();
   });
 });
+
+describe("LocationEditScreen（家族）", () => {
+  it("家族に入っていれば、登録先に「家族と共有」を選べる", async () => {
+    renderLoggedIn(<LocationEditScreen id={null} />, "family");
+    await userEvent.click(await screen.findByRole("radio", { name: "家族と共有" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "名前" }), "祖母の家");
+    await userEvent.click(screen.getByRole("button", { name: /地図で地点を選ぶ/ }));
+    await userEvent.click(screen.getByRole("button", { name: "登録" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect([...db.locations.values()].find((l) => l.name === "祖母の家")?.owner).toBe("family");
+  });
+
+  it("家族に入っていなければ、登録先を選ばせない", async () => {
+    renderLoggedIn(<LocationEditScreen id={null} />, "normal");
+    await screen.findByRole("textbox", { name: "名前" });
+    expect(screen.queryByRole("radio", { name: "家族と共有" })).not.toBeInTheDocument();
+  });
+
+  it("ほかのメンバーが登録した家族の地点は、メンバーには削除ボタンを出さない", async () => {
+    renderLoggedIn(<LocationEditScreen id={IDS.SCHOOL} />, "family");
+    db.family!.role = "member";
+    await screen.findByRole("textbox", { name: "名前" });
+    expect(screen.queryByRole("button", { name: "この地点を削除" })).not.toBeInTheDocument();
+    expect(screen.getByText(/管理者と登録した人だけが削除できます/)).toBeInTheDocument();
+  });
+});

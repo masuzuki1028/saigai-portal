@@ -33,6 +33,7 @@ export function AppShell({ title, back, children }: { title: string; back?: stri
         )}
         <h1>{title}</h1>
         <nav aria-label="アカウント" className="header-nav">
+          <Link href="/app/family">家族</Link>
           <Link href="/app/settings/notifications">通知</Link>
           <Link href="/app/settings/account">アカウント</Link>
           <button type="button" className="link" onClick={() => logout()}>
